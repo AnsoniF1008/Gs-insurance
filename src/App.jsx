@@ -49,6 +49,10 @@ const saveStored = (key, value) => {
 };
 
 const normalizePhone = (value = "") => value.replace(/[^\d]/g, "");
+const hasFirebaseLeadStore =
+  !!import.meta.env.VITE_FIREBASE_API_KEY &&
+  !!import.meta.env.VITE_FIREBASE_AUTH_DOMAIN &&
+  !!import.meta.env.VITE_FIREBASE_PROJECT_ID;
 
 const DEFAULT = {
   company:"GS Insurance Brokers Group LLC", agent:"Haydhielen Sarmiento",
@@ -668,6 +672,21 @@ function Contact({d}){
   const oB=e=>{e.target.style.borderColor=C.border;e.target.style.boxShadow="none";};
 
   const onChange=(key,val)=>setForm(prev=>({...prev,[key]:val}));
+  const sendToFormSubmit=async(payload)=>{
+    const endpoint=`https://formsubmit.co/ajax/${encodeURIComponent(d.contactEmail)}`;
+    const res=await fetch(endpoint,{
+      method:"POST",
+      headers:{"Content-Type":"application/json","Accept":"application/json"},
+      body:JSON.stringify({
+        name:payload.name,
+        email:payload.email,
+        phone:payload.phone,
+        message:payload.message,
+        _subject:`Nuevo lead web - ${d.company}`
+      })
+    });
+    if(!res.ok) throw new Error("formsubmit_error");
+  };
 
   const onSubmit=async (e)=>{
     e.preventDefault();
@@ -688,19 +707,31 @@ function Contact({d}){
 
     setLoading(true);
     try{
-      const endpoint=`https://formsubmit.co/ajax/${encodeURIComponent(d.contactEmail)}`;
-      const res=await fetch(endpoint,{
-        method:"POST",
-        headers:{"Content-Type":"application/json","Accept":"application/json"},
-        body:JSON.stringify({
-          name:form.name,
-          email:form.email,
-          phone:form.phone,
-          message:form.message,
-          _subject:`Nuevo lead web - ${d.company}`
-        })
-      });
-      if(!res.ok) throw new Error("submit_error");
+      const payload={
+        name:form.name.trim(),
+        email:form.email.trim().toLowerCase(),
+        phone:normalizePhone(form.phone),
+        message:form.message.trim(),
+        consentPrivacy:true,
+        company:d.company,
+      };
+
+      let delivered=false;
+
+      if(hasFirebaseLeadStore){
+        try{
+          const { createLead } = await import("./lib/firebaseClient");
+          await createLead(payload);
+          delivered=true;
+        }catch(err){
+          console.error("Firebase lead save failed, fallback to FormSubmit.", err);
+        }
+      }
+
+      if(!delivered){
+        await sendToFormSubmit(payload);
+      }
+
       setSent(true);
       setForm({name:"",email:"",phone:"",message:"",privacy:false});
     }catch{
